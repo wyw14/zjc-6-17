@@ -1,14 +1,15 @@
 ﻿const API_BASE_URL = 'http://localhost:6046/api';
+const TIME_LIMIT = 120;
 
 const CARD_EMOJIS = {
-  1: '馃惗',
-  2: '馃惐',
-  3: '馃惣',
-  4: '馃',
-  5: '馃',
-  6: '馃惛',
-  7: '馃惖',
-  8: '馃惃'
+  1: '🍎',
+  2: '🍊',
+  3: '🍋',
+  4: '🍇',
+  5: '🍉',
+  6: '🍓',
+  7: '🍒',
+  8: '🥝'
 };
 
 const gameBoard = document.getElementById('gameBoard');
@@ -18,12 +19,17 @@ const matchedEl = document.getElementById('matched');
 const restartBtn = document.getElementById('restartBtn');
 const leaderboardBtn = document.getElementById('leaderboardBtn');
 const winModal = document.getElementById('winModal');
+const failModal = document.getElementById('failModal');
 const leaderboardModal = document.getElementById('leaderboardModal');
 const finalTimeEl = document.getElementById('finalTime');
 const finalMovesEl = document.getElementById('finalMoves');
+const failTimeEl = document.getElementById('failTime');
 const playerNameInput = document.getElementById('playerName');
+const failPlayerNameInput = document.getElementById('failPlayerName');
 const submitScoreBtn = document.getElementById('submitScoreBtn');
+const submitFailBtn = document.getElementById('submitFailBtn');
 const playAgainBtn = document.getElementById('playAgainBtn');
+const failPlayAgainBtn = document.getElementById('failPlayAgainBtn');
 const closeLeaderboardBtn = document.getElementById('closeLeaderboardBtn');
 const leaderboardList = document.getElementById('leaderboardList');
 
@@ -36,6 +42,7 @@ let startTime = null;
 let elapsedTime = 0;
 let gameStarted = false;
 let isProcessing = false;
+let gameOver = false;
 
 async function initGame() {
   resetGameState();
@@ -51,12 +58,14 @@ function resetGameState() {
   elapsedTime = 0;
   gameStarted = false;
   isProcessing = false;
+  gameOver = false;
   
   if (timer) {
     clearInterval(timer);
     timer = null;
   }
   
+  gameBoard.classList.remove('game-over');
   updateTimerDisplay();
   movesEl.textContent = '0';
   matchedEl.textContent = '0/8';
@@ -69,7 +78,7 @@ async function fetchShuffledCards() {
     const data = await response.json();
     return data.cards;
   } catch (error) {
-    console.error('鑾峰彇娲楃墝鏁版嵁澶辫触:', error);
+    console.error('获取洗牌数据失败:', error);
     const fallbackCards = [];
     for (let i = 1; i <= 8; i++) {
       fallbackCards.push(i, i);
@@ -94,7 +103,7 @@ function renderCards(cardIds) {
     
     const cardFront = document.createElement('div');
     cardFront.className = 'card-face card-front';
-    cardFront.textContent = CARD_EMOJIS[cardId] || '鉂?;
+    cardFront.textContent = CARD_EMOJIS[cardId] || '❓';
     
     card.appendChild(cardBack);
     card.appendChild(cardFront);
@@ -107,6 +116,7 @@ function renderCards(cardIds) {
 }
 
 function handleCardClick(card) {
+  if (gameOver) return;
   if (isProcessing) return;
   if (card.classList.contains('flipped')) return;
   if (card.classList.contains('matched')) return;
@@ -170,6 +180,11 @@ function startTimer() {
   timer = setInterval(() => {
     elapsedTime = Date.now() - startTime;
     updateTimerDisplay();
+
+    const totalSeconds = Math.floor(elapsedTime / 1000);
+    if (totalSeconds >= TIME_LIMIT && !gameOver) {
+      failGame();
+    }
   }, 100);
 }
 
@@ -192,8 +207,50 @@ function endGame() {
   }, 500);
 }
 
+function failGame() {
+  gameOver = true;
+  clearInterval(timer);
+  timer = null;
+  
+  gameBoard.classList.add('game-over');
+  failTimeEl.textContent = timerEl.textContent;
+  
+  setTimeout(() => {
+    failModal.classList.remove('hidden');
+  }, 500);
+}
+
+async function submitFailRecord() {
+  const playerName = failPlayerNameInput.value.trim() || '匿名玩家';
+  const timeInSeconds = Math.floor(elapsedTime / 1000);
+
+  try {
+    const response = await fetch(`${API_BASE_URL}/fail`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        time: timeInSeconds,
+        playerName: playerName
+      })
+    });
+
+    const data = await response.json();
+    
+    if (data.success) {
+      alert('失败记录已保存！再接再厉！');
+      failModal.classList.add('hidden');
+      initGame();
+    }
+  } catch (error) {
+    console.error('提交失败记录出错:', error);
+    alert('提交失败记录出错，请稍后重试');
+  }
+}
+
 async function submitScore() {
-  const playerName = playerNameInput.value.trim() || '鍖垮悕鐜╁';
+  const playerName = playerNameInput.value.trim() || '匿名玩家';
   const timeInSeconds = Math.floor(elapsedTime / 1000);
 
   try {
@@ -211,13 +268,13 @@ async function submitScore() {
     const data = await response.json();
     
     if (data.success) {
-      alert(`鎭枩锛佷綘鎺掑悕绗?${data.rank} 鍚嶏紒`);
+      alert(`恭喜！你排名第 ${data.rank} 名！`);
       winModal.classList.add('hidden');
       showLeaderboard();
     }
   } catch (error) {
-    console.error('鎻愪氦鎴愮哗澶辫触:', error);
-    alert('鎻愪氦鎴愮哗澶辫触锛岃绋嶅悗閲嶈瘯');
+    console.error('提交成绩失败:', error);
+    alert('提交成绩失败，请稍后重试');
   }
 }
 
@@ -227,8 +284,8 @@ async function showLeaderboard() {
     const data = await response.json();
     renderLeaderboard(data.leaderboard);
   } catch (error) {
-    console.error('鑾峰彇鎺掕姒滃け璐?', error);
-    leaderboardList.innerHTML = '<li>鍔犺浇鎺掕姒滃け璐?/li>';
+    console.error('获取排行榜失败', error);
+    leaderboardList.innerHTML = '<li>加载排行榜失败</li>';
   }
   
   leaderboardModal.classList.remove('hidden');
@@ -236,7 +293,7 @@ async function showLeaderboard() {
 
 function renderLeaderboard(leaderboard) {
   if (!leaderboard || leaderboard.length === 0) {
-    leaderboardList.innerHTML = '<li class="empty-message">鏆傛棤璁板綍锛屽揩鏉ユ寫鎴樺惂锛?/li>';
+    leaderboardList.innerHTML = '<li class="empty-message">暂无记录，快来挑战吧！</li>';
     return;
   }
 
@@ -267,10 +324,15 @@ playAgainBtn.addEventListener('click', () => {
   winModal.classList.add('hidden');
   initGame();
 });
+failPlayAgainBtn.addEventListener('click', () => {
+  failModal.classList.add('hidden');
+  initGame();
+});
 leaderboardBtn.addEventListener('click', showLeaderboard);
 closeLeaderboardBtn.addEventListener('click', () => {
   leaderboardModal.classList.add('hidden');
 });
 submitScoreBtn.addEventListener('click', submitScore);
+submitFailBtn.addEventListener('click', submitFailRecord);
 
 initGame();
